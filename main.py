@@ -4,8 +4,9 @@ import pandas as pd
 import os
 
 FILE = "orders.csv"
+PRODUCTS_FILE = "products.csv"
 
-services = {
+DEFAULT_SERVICES = {
     "Business Cards": 30,
     "Flyers": 50,
     "Posters": 20,
@@ -22,6 +23,20 @@ def init_file():
             "Item","Quantity","Price","Status"
         ])
         df.to_csv(FILE, index=False)
+
+def load_services():
+    """Load products from products.csv, or create it with defaults if missing."""
+    if not os.path.exists(PRODUCTS_FILE):
+        df = pd.DataFrame(list(DEFAULT_SERVICES.items()), columns=["Product", "Price"])
+        df.to_csv(PRODUCTS_FILE, index=False)
+        return dict(DEFAULT_SERVICES)
+    df = pd.read_csv(PRODUCTS_FILE)
+    return dict(zip(df["Product"], df["Price"].astype(int)))
+
+def save_services():
+    """Save current services dict to products.csv."""
+    df = pd.DataFrame(list(services.items()), columns=["Product", "Price"])
+    df.to_csv(PRODUCTS_FILE, index=False)
 
 def get_next_id():
     df = pd.read_csv(FILE)
@@ -46,8 +61,9 @@ phone_var = tk.StringVar()
 search_var = tk.StringVar()
 
 init_file()
+services = load_services()
 
-# ---------- FUNCTIONS ----------
+
 def calculate_total():
     try:
         qty = int(quantity_var.get())
@@ -195,6 +211,7 @@ def open_add_product_dialog():
             return
 
         services[pname] = pprice
+        save_services()
         rebuild_service_buttons()
         select_service(pname)
         dialog.destroy()
