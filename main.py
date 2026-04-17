@@ -1,5 +1,5 @@
 import tkinter as tk
-from tkinter import ttk, messagebox
+from tkinter import ttk, messagebox, filedialog
 import pandas as pd
 import os
 
@@ -28,25 +28,21 @@ def get_next_id():
     return 1 if df.empty else df["ID"].max() + 1
 
 # ---------- UI ----------
-WIDTH = 1500
-HEIGHT = 950
+WIDTH, HEIGHT = 1500, 850
 root = tk.Tk()
 root.title("Print Shop System")
 
-# Center window
 x = (root.winfo_screenwidth() // 2) - (WIDTH // 2)
 y = (root.winfo_screenheight() // 2) - (HEIGHT // 2)
-
 root.geometry(f"{WIDTH}x{HEIGHT}+{x}+{y}")
-
 root.configure(bg="#eef2f7")
 
+# Variables
 selected_service = tk.StringVar(value="Business Cards")
 quantity_var = tk.StringVar()
 name_var = tk.StringVar()
 email_var = tk.StringVar()
 phone_var = tk.StringVar()
-status_var = tk.StringVar(value="Pending")
 search_var = tk.StringVar()
 
 init_file()
@@ -55,23 +51,32 @@ init_file()
 def calculate_total():
     try:
         qty = int(quantity_var.get())
-        price = services[selected_service.get()]
-        total_label.config(text=f"₱{qty * price:.2f}")
+        total_label.config(text=f"₱{qty * services[selected_service.get()]:.2f}")
     except:
         total_label.config(text="₱0.00")
 
-def load_table():
-    for row in tree.get_children():
-        tree.delete(row)
+def clear_fields():
+    name_var.set("")
+    email_var.set("")
+    phone_var.set("")
+    quantity_var.set("")
+    calculate_total()
+
+def load_tables():
+    for t in [tree_active, tree_completed]:
+        for row in t.get_children():
+            t.delete(row)
 
     df = pd.read_csv(FILE)
 
-    # search filter
     if search_var.get():
         df = df[df["Name"].str.contains(search_var.get(), case=False)]
 
     for _, row in df.iterrows():
-        tree.insert("", "end", values=list(row))
+        if row["Status"] == "Completed":
+            tree_completed.insert("", "end", values=list(row))
+        else:
+            tree_active.insert("", "end", values=list(row))
 
 def add_order():
     try:
@@ -89,31 +94,31 @@ def add_order():
         }])
 
         new.to_csv(FILE, mode='a', header=False, index=False)
-        load_table()
+        load_tables()
         clear_fields()
 
     except:
         messagebox.showerror("Error", "Invalid input")
 
 def delete_order():
-    selected = tree.selection()
+    selected = tree_active.selection()
     if not selected:
         return
 
-    order_id = tree.item(selected[0])["values"][0]
+    order_id = tree_active.item(selected[0])["values"][0]
 
     df = pd.read_csv(FILE)
     df = df[df["ID"] != order_id]
     df.to_csv(FILE, index=False)
 
-    load_table()
+    load_tables()
 
 def edit_order():
-    selected = tree.selection()
+    selected = tree_active.selection()
     if not selected:
         return
 
-    values = tree.item(selected[0])["values"]
+    values = tree_active.item(selected[0])["values"]
 
     name_var.set(values[1])
     email_var.set(values[2])
@@ -121,296 +126,341 @@ def edit_order():
     selected_service.set(values[4])
     quantity_var.set(values[5])
 
-def update_status():
-    selected = tree.selection()
-    if not selected:
-        return
-
-    order_id = tree.item(selected[0])["values"][0]
-
-    df = pd.read_csv(FILE)
-    df.loc[df["ID"] == order_id, "Status"] = status_var.get()
-    df.to_csv(FILE, index=False)
-
-    load_table()
-
-def clear_fields():
-    name_var.set("")
-    email_var.set("")
-    phone_var.set("")
-    quantity_var.set("")
-    calculate_total()
-
 def select_service(name):
     selected_service.set(name)
     calculate_total()
 
     for btn_name, btn in service_buttons.items():
-        if btn_name == name:
-            btn.config(bg="#6c5ce7", fg="white")
-        else:
-            btn.config(bg="#eef1f7", fg="#2d3436")
+        btn.config(bg="#6c5ce7" if btn_name == name else "#eef1f7",
+                   fg="white" if btn_name == name else "#2d3436")
 
-# ---------- LAYOUT ----------
-main = tk.Frame(root, bg="#eef2f7")
-main.pack(fill="both", expand=True, padx=20, pady=20)
+def open_add_product_dialog():
+    dialog = tk.Toplevel(root)
+    dialog.title("Add New Product")
+    dialog.geometry("320x220")
+    dialog.resizable(False, False)
+    dialog.configure(bg="white")
+    dialog.grab_set()
 
-left = tk.Frame(main, bg="white", width=350)
-left.pack(side="left", fill="y")
-left.pack_propagate(False)
+    # Center dialog
+    dialog.update_idletasks()
+    dx = (root.winfo_screenwidth() // 2) - 160
+    dy = (root.winfo_screenheight() // 2) - 110
+    dialog.geometry(f"320x220+{dx}+{dy}")
 
-right = tk.Frame(main, bg="white")
-right.pack(side="right", fill="both", expand=True, padx=(15, 0))
+    tk.Label(dialog, text="➕ New Product", font=("Segoe UI", 12, "bold"),
+             bg="white", fg="#6c5ce7").pack(pady=(15, 10))
 
-header = tk.Frame(right, bg="white")
-header.pack(fill="x", pady=(0, 10))
+    form = tk.Frame(dialog, bg="white", padx=20)
+    form.pack(fill="x")
 
-tk.Label(
-    header,
-    text="Order Management Dashboard",
-    font=("Segoe UI", 16, "bold"),
-    bg="white"
-).pack(anchor="w")
+    tk.Label(form, text="Product Name", bg="white", font=("Segoe UI", 9)).pack(anchor="w")
+    prod_name_var = tk.StringVar()
+    name_outer = tk.Frame(form, bg="#c0c8d8", padx=1, pady=1)
+    name_outer.pack(fill="x", pady=(2, 8))
+    name_inner = tk.Frame(name_outer, bg="white", padx=2, pady=2)
+    name_inner.pack(fill="x")
+    prod_name_entry = tk.Entry(name_inner, textvariable=prod_name_var, bg="white",
+                               relief="flat", font=("Segoe UI", 10), fg="#2d3436")
+    prod_name_entry.pack(fill="x", ipady=5)
+    prod_name_entry.bind("<FocusIn>", lambda e: name_outer.config(bg="#6c5ce7"))
+    prod_name_entry.bind("<FocusOut>", lambda e: name_outer.config(bg="#c0c8d8"))
 
-# ---------- CUSTOMER ----------
-tk.Label(left,
-         text="Customer Info",
-         font=("Segoe UI", 14, "bold"),
-         bg="white").pack(anchor="w", pady=(10, 10))
+    tk.Label(form, text="Price (₱)", bg="white", font=("Segoe UI", 9)).pack(anchor="w")
+    prod_price_var = tk.StringVar()
+    price_outer = tk.Frame(form, bg="#c0c8d8", padx=1, pady=1)
+    price_outer.pack(fill="x", pady=(2, 12))
+    price_inner = tk.Frame(price_outer, bg="white", padx=2, pady=2)
+    price_inner.pack(fill="x")
+    prod_price_entry = tk.Entry(price_inner, textvariable=prod_price_var, bg="white",
+                                relief="flat", font=("Segoe UI", 10), fg="#2d3436")
+    prod_price_entry.pack(fill="x", ipady=5)
+    prod_price_entry.bind("<FocusIn>", lambda e: price_outer.config(bg="#6c5ce7"))
+    prod_price_entry.bind("<FocusOut>", lambda e: price_outer.config(bg="#c0c8d8"))
 
-def styled_entry(parent, variable):
-    entry = tk.Entry(parent,
-                     textvariable=variable,
-                     bg="#f5f6fa",
-                     relief="flat",
-                     font=("Segoe UI", 10))
-    entry.pack(fill="x", pady=5, ipady=6)
-    return entry
+    def save_product():
+        pname = prod_name_var.get().strip()
+        try:
+            pprice = int(prod_price_var.get().strip())
+        except:
+            messagebox.showerror("Error", "Price must be a number", parent=dialog)
+            return
 
-tk.Label(left, text="Name", bg="white").pack(anchor="w")
-styled_entry(left, name_var)
+        if not pname:
+            messagebox.showerror("Error", "Product name cannot be empty", parent=dialog)
+            return
 
-tk.Label(left, text="Email", bg="white").pack(anchor="w")
-styled_entry(left, email_var)
+        if pname in services:
+            messagebox.showerror("Error", "Product already exists", parent=dialog)
+            return
 
-tk.Label(left, text="Contact Number", bg="white").pack(anchor="w")
-styled_entry(left, phone_var)
+        services[pname] = pprice
+        rebuild_service_buttons()
+        select_service(pname)
+        dialog.destroy()
 
-# ---------- SERVICES ----------
-tk.Label(left, text="Service", bg="white").pack(anchor="w", pady=10)
+    btn = tk.Button(form, text="Save Product", bg="#6c5ce7", fg="white",
+                    relief="flat", cursor="hand2", font=("Segoe UI", 10),
+                    command=save_product)
+    btn.pack(fill="x", ipady=6)
+    btn.bind("<Enter>", lambda e: btn.config(bg="#a29bfe"))
+    btn.bind("<Leave>", lambda e: btn.config(bg="#6c5ce7"))
 
-service_frame = tk.Frame(left, bg="white")
-service_frame.pack()
+def rebuild_service_buttons():
+    """Rebuild all service buttons with uniform size."""
+    for widget in service_frame.winfo_children():
+        widget.destroy()
+    service_buttons.clear()
 
-service_buttons = {}
-row = col = 0
+    BTN_W = 12
+    BTN_H = 3
 
-for name, price in services.items():
-    btn = tk.Button(service_frame,
-        text=f"{name}\n₱{price}",
-        width=14,
-        height=2,
-        bg="#eef1f7",
-        relief="flat",
-        cursor="hand2",
-        command=lambda n=name: select_service(n)
+    for i, (name, price) in enumerate(services.items()):
+        btn = tk.Button(
+            service_frame,
+            text=f"{name}\n₱{price}",
+            bg="#eef1f7",
+            relief="flat",
+            width=BTN_W,
+            height=BTN_H,
+            wraplength=90,
+            font=("Segoe UI", 9),
+            command=lambda n=name: select_service(n)
+        )
+        btn.grid(row=i // 2, column=i % 2, padx=5, pady=5)
+        service_buttons[name] = btn
+
+    # Re-highlight currently selected
+    current = selected_service.get()
+    if current in service_buttons:
+        service_buttons[current].config(bg="#6c5ce7", fg="white")
+
+def export_excel():
+    df = pd.read_csv(FILE)
+    file_path = filedialog.asksaveasfilename(
+        defaultextension=".xlsx",
+        filetypes=[("Excel File", "*.xlsx")]
     )
+    if file_path:
+        df.to_excel(file_path, index=False)
+        messagebox.showinfo("Exported", "Data exported successfully!")
 
-    btn.grid(row=row, column=col, padx=5, pady=5)
-    service_buttons[name] = btn
-
-    col += 1
-    if col == 2:
-        col = 0
-        row += 1
-
-# ---------- QUANTITY ----------
-tk.Label(left, text="Quantity", bg="white").pack(anchor="w", pady=10)
-tk.Entry(left, textvariable=quantity_var).pack(fill="x")
-quantity_var.trace("w", lambda *args: calculate_total())
-
-# ---------- TOTAL ----------
-total_label = tk.Label(
-    left,
-    text="₱0.00",
-    bg="#6c5ce7",
-    fg="white",
-    font=("Segoe UI", 16, "bold"),
-    pady=12
-)
-total_label.pack(fill="x", pady=15)
-
-select_service("Business Cards")
-
-# ---------- BUTTONS ----------
-def modern_button(parent, text, color, command):
-    return tk.Button(
-        parent,
-        text=text,
-        bg=color,
-        fg="white",
-        relief="flat",
-        font=("Segoe UI", 10, "bold"),
-        cursor="hand2",
-        padx=10,
-        pady=8,
-        command=command
-    )
-modern_button(left, "Add Order", "#6c5ce7", add_order).pack(fill="x", pady=5)
-modern_button(left, "Edit Selected", "#0984e3", edit_order).pack(fill="x", pady=5)
-modern_button(left, "Delete Selected", "#d63031", delete_order).pack(fill="x", pady=5)
-
-# ---------- SEARCH ----------
-tk.Label(left, text="Search Order", bg="white").pack(anchor="w", pady=(10,0))
-search_entry = tk.Entry(left, textvariable=search_var)
-search_entry.pack(fill="x", pady=5)
-search_entry.bind("<KeyRelease>", lambda e: load_table())
-
-tk.Button(left, text="Search",
-          bg="#00b894", fg="white",
-          relief="flat",
-          command=load_table).pack(fill="x", pady=5)
-
-# ---------- STATUS ----------
-def change_status_popup(event):
-    selected = tree.selection()
+def change_status(event):
+    selected = tree_active.selection()
     if not selected:
         return
 
-    item = tree.item(selected[0])
-    order_id = item["values"][0]
-    current_status = item["values"][-1]
+    order_id = tree_active.item(selected[0])["values"][0]
 
-    # 🚫 BLOCK if already completed
-    if current_status == "Completed":
-        messagebox.showwarning(
-            "Locked",
-            "This order is already completed and cannot be modified."
-        )
-        return
-
-    popup = tk.Toplevel(root)
-    popup.title("Change Status")
-    popup.geometry("300x200")
-    popup.configure(bg="white")
-
-    # 🔥 CENTER THE POPUP
-    popup.update_idletasks()
-    x = (root.winfo_screenwidth() // 2) - (300 // 2)
-    y = (root.winfo_screenheight() // 2) - (200 // 2)
-    popup.geometry(f"300x200+{x}+{y}")
-
-    popup.grab_set()
-
-    # ---------- CONTENT ----------
-    container = tk.Frame(popup, bg="white", padx=20, pady=20)
-    container.pack(fill="both", expand=True)
-
-    tk.Label(
-        container,
-        text="Change Order Status",
-        font=("Arial", 12, "bold"),
-        bg="white"
-    ).pack(pady=(0, 10))
-
-    new_status = tk.StringVar(value=current_status)
-
-    dropdown = ttk.Combobox(
-        container,
-        textvariable=new_status,
-        values=["Pending", "Printing", "Completed"],
-        state="readonly",
-        font=("Arial", 10)
-    )
-    dropdown.pack(fill="x", pady=5)
-
-    def confirm_change():
-        selected_status = new_status.get()
-
-        # ⚠️ confirmation if completed
-        if selected_status == "Completed":
-            confirm = messagebox.askyesno(
-                "Confirm Completion",
-                "Mark this order as COMPLETED?\nThis cannot be undone."
-            )
-            if not confirm:
-                return
-
+    if messagebox.askyesno("Complete", "Mark as completed?"):
         df = pd.read_csv(FILE)
-        df.loc[df["ID"] == order_id, "Status"] = selected_status
+        df.loc[df["ID"] == order_id, "Status"] = "Completed"
         df.to_csv(FILE, index=False)
+        load_tables()
 
-        popup.destroy()
-        load_table()
+# ---------- HELPERS ----------
+def section(parent, title, color):
+    frame = tk.Frame(parent, bg="white")
+    frame.pack(fill="x", pady=10)
 
-    # ---------- BUTTON ----------
-    tk.Button(
-        container,
-        text="Apply Changes",
-        bg="#6c5ce7",
-        fg="white",
-        font=("Arial", 10, "bold"),
+    tk.Label(frame, text=title,
+             font=("Segoe UI", 11, "bold"),
+             bg="white", fg=color).pack(anchor="w")
+
+    content = tk.Frame(frame, bg="#f5f6fa", padx=10, pady=10)
+    content.pack(fill="x")
+
+    return content
+
+def styled_entry(parent, var):
+    """Create a styled entry with border and shadow effect using a wrapper frame."""
+    # Outer frame simulates shadow/border
+    outer = tk.Frame(parent, bg="#c0c8d8", padx=1, pady=1)
+    outer.pack(fill="x", pady=5)
+
+    # Inner frame gives slight inset look
+    inner = tk.Frame(outer, bg="white", padx=2, pady=2)
+    inner.pack(fill="x")
+
+    entry = tk.Entry(
+        inner,
+        textvariable=var,
+        bg="white",
         relief="flat",
-        cursor="hand2",
-        padx=10,
-        pady=5,
-        command=confirm_change
-    ).pack(pady=15)
+        font=("Segoe UI", 10),
+        fg="#2d3436",
+        insertbackground="#6c5ce7"
+    )
+    entry.pack(fill="x", ipady=6)
 
-    # ---------- CANCEL BUTTON ----------
-    tk.Button(
-        container,
-        text="Cancel",
-        bg="#dfe6e9",
-        fg="black",
-        relief="flat",
-        cursor="hand2",
-        command=popup.destroy
-    ).pack()
+    # Focus highlight effect
+    def on_focus_in(e):
+        outer.config(bg="#6c5ce7")
 
-# ---------- TABLE ----------
-style = ttk.Style()
-style.theme_use("default")
+    def on_focus_out(e):
+        outer.config(bg="#c0c8d8")
 
-style.configure("Treeview",
-                background="white",
-                foreground="black",
-                rowheight=28,
-                fieldbackground="white",
-                font=("Segoe UI", 10))
+    entry.bind("<FocusIn>", on_focus_in)
+    entry.bind("<FocusOut>", on_focus_out)
 
-style.configure("Treeview.Heading",
-                font=("Segoe UI", 10, "bold"),
-                background="#dfe6e9")
+    return entry
 
-columns = ["ID","Name","Email","Phone","Item","Quantity","Price","Status"]
+def modern_button(parent, text, color, hover, cmd):
+    btn = tk.Button(parent, text=text, bg=color, fg="white",
+                    relief="flat", cursor="hand2",
+                    command=cmd)
 
-tree = ttk.Treeview(right, columns=columns, show="headings")
-tree.bind("<Double-1>", change_status_popup)
+    def on_enter(e): btn.config(bg=hover)
+    def on_leave(e): btn.config(bg=color)
 
+    btn.bind("<Enter>", on_enter)
+    btn.bind("<Leave>", on_leave)
+
+    btn.pack(fill="x", pady=4)
+
+# ---------- LAYOUT ----------
+main = tk.Frame(root, bg="#eef2f7")
+main.pack(fill="both", expand=True, padx=15, pady=15)
+
+# ===== LEFT SIDEBAR =====
+canvas = tk.Canvas(main, bg="#eef2f7", highlightthickness=0, width=340)
+canvas.pack(side="left", fill="y")
+
+scroll = tk.Scrollbar(main, command=canvas.yview)
+scroll.pack(side="left", fill="y")
+
+frame = tk.Frame(canvas, bg="white")
+canvas.create_window((0, 0), window=frame, anchor="nw")
+
+canvas.configure(yscrollcommand=scroll.set)
+
+frame.bind(
+    "<Configure>",
+    lambda e: canvas.configure(scrollregion=canvas.bbox("all"))
+)
+
+canvas.bind_all("<MouseWheel>",
+    lambda e: canvas.yview_scroll(int(-1*(e.delta/120)), "units"))
+
+left = frame
+
+# ===== RIGHT PANEL =====
+right_container = tk.Frame(main, bg="#eef2f7")
+right_container.pack(side="left", fill="both", expand=True, padx=(10, 0))
+
+right = tk.Frame(right_container, bg="white")
+right.pack(fill="both", expand=True)
+
+# ---------- SIDEBAR ----------
+cust = section(left, "👤 Customer Info", "#0984e3")
+tk.Label(cust, text="Name", bg="#f5f6fa", font=("Segoe UI", 9)).pack(anchor="w")
+styled_entry(cust, name_var)
+
+tk.Label(cust, text="Email", bg="#f5f6fa", font=("Segoe UI", 9)).pack(anchor="w")
+styled_entry(cust, email_var)
+
+tk.Label(cust, text="Phone", bg="#f5f6fa", font=("Segoe UI", 9)).pack(anchor="w")
+styled_entry(cust, phone_var)
+
+order = section(left, "🖨️ Order Details", "#6c5ce7")
+
+service_frame = tk.Frame(order, bg="#f5f6fa")
+service_frame.pack()
+
+service_buttons = {}
+rebuild_service_buttons()
+
+add_prod_btn = tk.Button(order, text="＋ Add New Product", bg="#eef1f7", fg="#6c5ce7",
+                         relief="flat", cursor="hand2", font=("Segoe UI", 9, "bold"),
+                         command=open_add_product_dialog)
+add_prod_btn.pack(fill="x", pady=(4, 6))
+add_prod_btn.bind("<Enter>", lambda e: add_prod_btn.config(bg="#6c5ce7", fg="white"))
+add_prod_btn.bind("<Leave>", lambda e: add_prod_btn.config(bg="#eef1f7", fg="#6c5ce7"))
+
+tk.Label(order, text="Quantity", bg="#f5f6fa", font=("Segoe UI", 9)).pack(anchor="w")
+
+# Styled quantity entry
+qty_outer = tk.Frame(order, bg="#c0c8d8", padx=1, pady=1)
+qty_outer.pack(fill="x", pady=5)
+qty_inner = tk.Frame(qty_outer, bg="white", padx=2, pady=2)
+qty_inner.pack(fill="x")
+qty_entry = tk.Entry(
+    qty_inner,
+    textvariable=quantity_var,
+    bg="white",
+    relief="flat",
+    font=("Segoe UI", 10),
+    fg="#2d3436",
+    insertbackground="#6c5ce7"
+)
+qty_entry.pack(fill="x", ipady=6)
+
+def qty_focus_in(e): qty_outer.config(bg="#6c5ce7")
+def qty_focus_out(e): qty_outer.config(bg="#c0c8d8")
+qty_entry.bind("<FocusIn>", qty_focus_in)
+qty_entry.bind("<FocusOut>", qty_focus_out)
+
+quantity_var.trace("w", lambda *a: calculate_total())
+
+total_label = tk.Label(order, text="₱0.00",
+                       bg="#6c5ce7", fg="white",
+                       font=("Segoe UI", 14, "bold"))
+total_label.pack(fill="x", pady=10)
+
+select_service("Business Cards")
+
+actions = section(left, "⚙️ Actions", "#00b894")
+modern_button(actions, "➕ Add Order", "#6c5ce7", "#a29bfe", add_order)
+modern_button(actions, "✏️ Edit", "#0984e3", "#74b9ff", edit_order)
+modern_button(actions, "🗑 Delete", "#d63031", "#ff7675", delete_order)
+modern_button(actions, "📤 Export Excel", "#00b894", "#55efc4", export_excel)
+
+search = section(left, "🔍 Search", "#fdcb6e")
+
+# Styled search entry
+srch_outer = tk.Frame(search, bg="#c0c8d8", padx=1, pady=1)
+srch_outer.pack(fill="x", pady=3)
+srch_inner = tk.Frame(srch_outer, bg="white", padx=2, pady=2)
+srch_inner.pack(fill="x")
+srch_entry = tk.Entry(
+    srch_inner,
+    textvariable=search_var,
+    bg="white",
+    relief="flat",
+    font=("Segoe UI", 10),
+    fg="#2d3436",
+    insertbackground="#6c5ce7"
+)
+srch_entry.pack(fill="x", ipady=6)
+
+def srch_focus_in(e): srch_outer.config(bg="#6c5ce7")
+def srch_focus_out(e): srch_outer.config(bg="#c0c8d8")
+srch_entry.bind("<FocusIn>", srch_focus_in)
+srch_entry.bind("<FocusOut>", srch_focus_out)
+srch_entry.bind("<KeyRelease>", lambda e: load_tables())
+
+# ---------- TABLES ----------
+columns = ["ID","Name","Email","Phone","Item","Qty","Price","Status"]
+
+tk.Label(right, text="Active Orders",
+         font=("Segoe UI", 12, "bold"), bg="white").pack(anchor="w", padx=10, pady=(10,0))
+
+tree_active = ttk.Treeview(right, columns=columns, show="headings", height=10)
 for col in columns:
-    tree.heading(col, text=col)
-    tree.column(col, width=100)
+    tree_active.heading(col, text=col)
+    tree_active.column(col, width=110)
+tree_active.pack(fill="x", anchor="w", pady=5, padx=10)
+tree_active.bind("<Double-1>", change_status)
 
-tree.pack(fill="both", expand=True)
+tk.Label(right, text="Completed Orders",
+         font=("Segoe UI", 12, "bold"), bg="white").pack(anchor="w", pady=(10,0), padx=10)
 
-# ---------- COLOR TAGS ----------
-tree.tag_configure("Pending", background="#ffeaa7")
-tree.tag_configure("Printing", background="#81ecec")
-tree.tag_configure("Completed", background="#55efc4")
+tree_completed = ttk.Treeview(right, columns=columns, show="headings", height=8)
+for col in columns:
+    tree_completed.heading(col, text=col)
+    tree_completed.column(col, width=110)
+tree_completed.pack(fill="x", anchor="w", padx=10)
 
-def load_table():
-    for row in tree.get_children():
-        tree.delete(row)
-
-    df = pd.read_csv(FILE)
-
-    if search_var.get():
-        df = df[df["Name"].str.contains(search_var.get(), case=False)]
-
-    for _, row in df.iterrows():
-        tree.insert("", "end", values=list(row), tags=(row["Status"],))
-
-load_table()
+load_tables()
 
 root.mainloop()
